@@ -77,6 +77,7 @@ import {
 } from "@/components/scrapmetal-period-report";
 import { getDocumentTypeLabel, DOCUMENT_TYPE_OPTIONS } from "@/components/documents-filter";
 import { api } from "@/lib/api";
+import { PartPageLink } from "@/components/part-page-link";
 import { formatDate } from "@/lib/formatDate";
 import type {
   CreateDocumentDTO,
@@ -1214,7 +1215,13 @@ export default function ScrapmetalPage() {
                               key={column.key}
                               className={column.key === "partId" ? "font-medium" : undefined}
                             >
-                              {formatCell(item, column.key)}
+                              {column.key === "partId" ? (
+                                <PartPageLink partId={item.partId}>
+                                  {formatCell(item, column.key)}
+                                </PartPageLink>
+                              ) : (
+                                formatCell(item, column.key)
+                              )}
                             </TableCell>
                           )
                       )}

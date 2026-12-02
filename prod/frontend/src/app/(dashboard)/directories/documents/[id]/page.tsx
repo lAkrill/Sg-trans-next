@@ -25,6 +25,7 @@ import {
 } from "@/components/ui";
 import { AlertTriangle, ArrowLeft, Edit, FileText, Loader2, Paperclip, Plus, Trash2, Upload } from "lucide-react";
 import { documentsKeys, partEquipmentKeys, useDocument, usePartEquipmentsByDocument } from "@/hooks";
+import { PartPageLink } from "@/components/part-page-link";
 import { ViewFileButton } from "@/components/view-file-button";
 import {
   PartEquipmentManualFormDialog,
@@ -717,7 +718,15 @@ function EquipmentSectionTable({
                 <div className="font-medium">{row.equipmentType?.name || "—"}</div>
                 <div className="text-xs text-muted-foreground">Код: {row.code || "—"}</div>
               </TableCell>
-              <TableCell>{item ? getPartLabel(item) : "—"}</TableCell>
+              <TableCell>
+                {item ? (
+                  <PartPageLink partId={item.partsId || item.part?.partId}>
+                    {getPartLabel(item)}
+                  </PartPageLink>
+                ) : (
+                  "—"
+                )}
+              </TableCell>
               {showThickness && <TableCell>{item ? formatThickness(item) : "—"}</TableCell>}
               {showTruckType && (
                 <TableCell>{item?.truckType ? item.truckType : "—"}</TableCell>

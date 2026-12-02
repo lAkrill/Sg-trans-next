@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { PartPageLink } from "@/components/part-page-link";
 import {
   Badge,
   Button,
@@ -163,7 +164,15 @@ export function PartEquipmentListControl({ cisternId }: PartEquipmentListControl
                           Код: {equipment.lastEquipment.equipmentType?.code ?? "—"}
                         </div>
                       </TableCell>
-                      <TableCell>{getPartLabel(equipment)}</TableCell>
+                      <TableCell>
+                        <PartPageLink
+                          partId={
+                            equipment.lastEquipment.part?.partId || equipment.lastEquipment.partsId
+                          }
+                        >
+                          {getPartLabel(equipment)}
+                        </PartPageLink>
+                      </TableCell>
                       <TableCell>
                         <Badge variant={operation.variant}>{operation.text}</Badge>
                       </TableCell>

@@ -39,6 +39,7 @@ import {
 } from "lucide-react";
 import { useParts, useDeletePart, useFilterAllParts } from "@/hooks";
 import { usePartTypeOptions } from "@/hooks";
+import { PartPageLink } from "@/components/part-page-link";
 import { DEFAULT_PART_VISIBLE_COLUMNS, PART_COLUMN_OPTIONS, PartsFilter } from "@/components/parts-filter";
 import { api } from "@/lib/api";
 import { formatDate } from "@/lib/formatDate";
@@ -112,6 +113,11 @@ export default function PartsPage() {
   const displayParts = isFiltered
     ? allParts.slice((currentPage - 1) * pageSize, currentPage * pageSize)
     : allParts;
+  const partPageParams = {
+    returnPage: String(currentPage),
+    returnPageSize: String(pageSize),
+    returnType: !isFiltered && typeFilter !== "all" ? typeFilter : undefined,
+  };
 
   const isColumnVisible = (column: string) => visibleColumns.includes(column);
 
@@ -442,7 +448,7 @@ export default function PartsPage() {
           stampNumber: part.stampNumber?.value ?? "—",
           serialNumber: part.serialNumber || "—",
           manufactureYear: formatYear(part.manufactureYear),
-          location: getLocationDisplay(part.currentSite.type),
+          location: getLocationDisplay(part.currentSite?.type),
           wagonDepot: getWagonDepotDisplay(part),
           serviceLife: String(getServiceLifeDisplay(part)),
           extendedDate: getExtendedDateDisplay(part),
@@ -703,20 +709,30 @@ export default function PartsPage() {
                     <TableRow key={part.id}>
                       {isColumnVisible("partType") && (
                         <TableCell className="font-medium">
-                          {getPartTypeDisplay(part)}
+                          <PartPageLink partId={part.id} searchParams={partPageParams}>
+                            {getPartTypeDisplay(part)}
+                          </PartPageLink>
                         </TableCell>
                       )}
                       {isColumnVisible("stampNumber") && (
-                        <TableCell>{part.stampNumber?.value ?? "—"}</TableCell>
+                        <TableCell>
+                          <PartPageLink partId={part.id} searchParams={partPageParams}>
+                            {part.stampNumber?.value ?? "—"}
+                          </PartPageLink>
+                        </TableCell>
                       )}
                       {isColumnVisible("serialNumber") && (
-                        <TableCell>{part.serialNumber || "—"}</TableCell>
+                        <TableCell>
+                          <PartPageLink partId={part.id} searchParams={partPageParams}>
+                            {part.serialNumber || "—"}
+                          </PartPageLink>
+                        </TableCell>
                       )}
                       {isColumnVisible("manufactureYear") && (
                         <TableCell>{formatYear(part.manufactureYear)}</TableCell>
                       )}
                       {isColumnVisible("location") && (
-                        <TableCell>{getLocationDisplay(part.currentSite.type)}</TableCell>
+                        <TableCell>{getLocationDisplay(part.currentSite?.type)}</TableCell>
                       )}
                       {isColumnVisible("wagonDepot") && (
                         <TableCell>{getWagonDepotDisplay(part)}</TableCell>

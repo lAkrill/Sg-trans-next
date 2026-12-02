@@ -46,6 +46,7 @@ import {
 } from "lucide-react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
+import { PartPageLink } from "@/components/part-page-link";
 import { api } from "@/lib/api";
 import type {
   RailwayCisternRepairsFilterListDTO,
@@ -1967,7 +1968,7 @@ export default function RepairsPage() {
                                   {row.equipmentTypeName}
                                 </TableCell>
                                 <TableCell className="whitespace-normal break-words min-w-0">
-                                  {row.partDetails}
+                                  <PartPageLink partId={row.partId}>{row.partDetails}</PartPageLink>
                                 </TableCell>
                                 <TableCell className="whitespace-nowrap">
                                   {row.thickness}
@@ -2083,10 +2084,20 @@ export default function RepairsPage() {
                       {partsNeedInfoParts.map((part) => (
                         <TableRow key={part.id}>
                           <TableCell className="font-medium">
-                            {part.partType?.name ?? "—"}
+                            <PartPageLink partId={part.id}>
+                              {part.partType?.name ?? "—"}
+                            </PartPageLink>
                           </TableCell>
-                          <TableCell>{part.stampNumber?.value ?? "—"}</TableCell>
-                          <TableCell>{part.serialNumber || "—"}</TableCell>
+                          <TableCell>
+                            <PartPageLink partId={part.id}>
+                              {part.stampNumber?.value ?? "—"}
+                            </PartPageLink>
+                          </TableCell>
+                          <TableCell>
+                            <PartPageLink partId={part.id}>
+                              {part.serialNumber || "—"}
+                            </PartPageLink>
+                          </TableCell>
                           <TableCell>{formatPartYear(part.manufactureYear)}</TableCell>
                           <TableCell>{getPartLocationDisplay(part.code)}</TableCell>
                           <TableCell>{getPartWagonDepotDisplay(part)}</TableCell>

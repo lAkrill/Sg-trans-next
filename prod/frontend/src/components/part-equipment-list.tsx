@@ -2,6 +2,7 @@
 
 import { useMemo, useState, type ChangeEvent, type FormEvent } from "react";
 import Link from "next/link";
+import { PartPageLink } from "@/components/part-page-link";
 import {
   Card,
   CardContent,
@@ -398,11 +399,15 @@ const WheelPairsTable = ({
                   </TableCell>
                   <TableCell>{equipment.lastEquipment.adminOwnerId || "—"}</TableCell>
                   <TableCell>
-                    <span>
+                    <PartPageLink
+                      partId={
+                        equipment.lastEquipment.part?.partId || equipment.lastEquipment.partsId
+                      }
+                    >
                       {equipment.lastEquipment.part?.stampInfo?.value || "—"};{" "}
                       {equipment.lastEquipment.part?.serialNumber || "—"};{" "}
-                      {formatYear(equipment.lastEquipment.part?.manufactureYear)}{" "}
-                    </span>
+                      {formatYear(equipment.lastEquipment.part?.manufactureYear)}
+                    </PartPageLink>
                   </TableCell>
                   <TableCell>{formatPreviousWorkCode(equipment.lastEquipment)}</TableCell>
                   <TableCell>
@@ -507,11 +512,15 @@ const TruckPartsTable = ({
                   </TableCell>
                   <TableCell>{equipment.lastEquipment.adminOwnerId || "—"}</TableCell>
                   <TableCell>
-                    <span>
+                    <PartPageLink
+                      partId={
+                        equipment.lastEquipment.part?.partId || equipment.lastEquipment.partsId
+                      }
+                    >
                       {equipment.lastEquipment.part?.stampInfo?.value || "—"};{" "}
                       {equipment.lastEquipment.part?.serialNumber || "—"};{" "}
-                      {formatYear(equipment.lastEquipment.part?.manufactureYear)}{" "}
-                    </span>
+                      {formatYear(equipment.lastEquipment.part?.manufactureYear)}
+                    </PartPageLink>
                   </TableCell>
                   <TableCell>{formatPreviousWorkCode(equipment.lastEquipment)}</TableCell>
                   <TableCell>{equipment.lastEquipment.truckType || "—"}</TableCell>
@@ -611,11 +620,15 @@ const CouplerEquipmentTable = ({
                   </TableCell>
                   <TableCell>{equipment.lastEquipment.adminOwnerId || "—"}</TableCell>
                   <TableCell>
-                    <span>
+                    <PartPageLink
+                      partId={
+                        equipment.lastEquipment.part?.partId || equipment.lastEquipment.partsId
+                      }
+                    >
                       {equipment.lastEquipment.part?.stampInfo?.value || "—"};{" "}
                       {equipment.lastEquipment.part?.serialNumber || "—"};{" "}
-                      {formatYear(equipment.lastEquipment.part?.manufactureYear)}{" "}
-                    </span>
+                      {formatYear(equipment.lastEquipment.part?.manufactureYear)}
+                    </PartPageLink>
                   </TableCell>
                   <TableCell>{formatPreviousWorkCode(equipment.lastEquipment)}</TableCell>
                   <TableCell>
@@ -1145,10 +1158,12 @@ export function PartEquipmentList({ cisternId }: PartEquipmentListProps) {
                               <TableCell className="font-medium">
                                 <div>
                                   <div>{equipment.equipmentType?.name || "—"}</div>
-                                  <div className="text-xs text-gray-500">
-                                    {equipment.part?.stampInfo?.value || "—"};{" "}
-                                    {equipment.part?.serialNumber || "—"};{" "}
-                                    {formatYear(equipment.part?.manufactureYear)}
+                                  <div className="text-xs">
+                                    <PartPageLink partId={equipment.part?.partId || equipment.partsId}>
+                                      {equipment.part?.stampInfo?.value || "—"};{" "}
+                                      {equipment.part?.serialNumber || "—"};{" "}
+                                      {formatYear(equipment.part?.manufactureYear)}
+                                    </PartPageLink>
                                   </div>
                                   {equipment.equipmentType?.code && (
                                     <div className="text-xs text-gray-500">
