@@ -315,6 +315,7 @@ export interface FilterCriteria {
   ownerIds?: string[];
   techConditions?: string[];
   prispiski?: string[];
+  hasAnyReRegistrationDate?: boolean;
   reRegistrationDate?: DateRange;
   reRegistrationNextDate?: DateRange;
   pressure?: NumberRange;

@@ -585,9 +585,10 @@ export default function CisternsPage() {
     ? filterResults?.pageSize || 10
     : cisternsData?.pageSize || 10;
   const handleSearch = useCallback((value: string) => {
-    setSearchTerm(value);
+    const numericValue = value.replace(/[^0-9]/g, "");
+    setSearchTerm(numericValue);
     // Reset pagination when searching
-    if (!value.trim()) {
+    if (!numericValue) {
       setFilter((prev) => ({ ...prev, page: 1 }));
     } else {
       setSearchPage(1);
@@ -964,6 +965,7 @@ export default function CisternsPage() {
             suggestions={sortedNumberSuggestions}
             placeholder="Поиск по номеру цистерны..."
             className="pl-10"
+            inputMode="numeric"
             isLoading={isLoadingNumbers}
           />
         </div>

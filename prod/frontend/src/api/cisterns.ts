@@ -20,6 +20,19 @@ import type {
 
 const CISTERNS_ENDPOINT = '/api/railway-cisterns';
 
+interface PaginatedCisternDetailsApiResponse {
+  items?: RailwayCisternDetailDTO[];
+  Items?: RailwayCisternDetailDTO[];
+  pageNumber?: number;
+  PageNumber?: number;
+  totalCount?: number;
+  TotalCount?: number;
+  pageSize?: number;
+  PageSize?: number;
+  totalPages?: number;
+  TotalPages?: number;
+}
+
 const REPAIRS_FILTER_DATE_RANGE_KEYS = [
   'buildDate',
   'commissioningDate',
@@ -209,6 +222,25 @@ export const cisternsApi = {
       railwayCisterns: Array.isArray(items) ? items : [],
       totalCount: apiData.totalCount ?? apiData.TotalCount ?? 0,
       currentPage: apiData.pageNumber ?? apiData.PageNumber ?? 1,
+      pageSize: apiData.pageSize ?? apiData.PageSize ?? filterData.pageSize ?? 10,
+      totalPages: apiData.totalPages ?? apiData.TotalPages ?? 1,
+    };
+  },
+
+  filterDetailsWithPagination: async (
+    filterData: RailwayCisternFilterSortDTO
+  ): Promise<PaginatedCisternsResponse> => {
+    const response = await api.post<PaginatedCisternDetailsApiResponse>(
+      `${CISTERNS_ENDPOINT}/filter`,
+      filterData
+    );
+    const apiData = response.data;
+    const items = apiData.items ?? apiData.Items ?? [];
+
+    return {
+      railwayCisterns: items,
+      totalCount: apiData.totalCount ?? apiData.TotalCount ?? items.length,
+      currentPage: apiData.pageNumber ?? apiData.PageNumber ?? filterData.page ?? 1,
       pageSize: apiData.pageSize ?? apiData.PageSize ?? filterData.pageSize ?? 10,
       totalPages: apiData.totalPages ?? apiData.TotalPages ?? 1,
     };

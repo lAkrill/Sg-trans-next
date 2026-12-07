@@ -39,6 +39,7 @@ public class FilterCriteria
     public List<Guid>? OwnerIds { get; set; }
     public List<string>? TechConditions { get; set; }
     public List<string>? Prispiski { get; set; }
+    public bool HasAnyReRegistrationDate { get; set; }
     public DateRange? ReRegistrationDate { get; set; }
     public DecimalRange? Pressure { get; set; }
     public DecimalRange? TestPressure { get; set; }

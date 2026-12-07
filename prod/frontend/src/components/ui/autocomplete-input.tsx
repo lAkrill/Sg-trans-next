@@ -45,13 +45,14 @@ interface AutocompleteInputProps {
   suggestions: string[];
   placeholder?: string;
   className?: string;
+  inputMode?: React.HTMLAttributes<HTMLInputElement>["inputMode"];
   disabled?: boolean;
   isLoading?: boolean;
   onSelect?: (suggestion: string) => void; // Новый callback для выбора элемента
 }
 
 export const AutocompleteInput = forwardRef<HTMLInputElement, AutocompleteInputProps>(
-  ({ value, onChange, suggestions, placeholder, className, disabled, isLoading, onSelect }, ref) => {
+  ({ value, onChange, suggestions, placeholder, className, inputMode, disabled, isLoading, onSelect }, ref) => {
     const [isOpen, setIsOpen] = useState(false);
     const [highlightedIndex, setHighlightedIndex] = useState(-1);
     const containerRef = useRef<HTMLDivElement>(null);
@@ -183,6 +184,7 @@ export const AutocompleteInput = forwardRef<HTMLInputElement, AutocompleteInputP
             onFocus={handleInputFocus}
             placeholder={placeholder}
             className={cn("pr-8", className)}
+            inputMode={inputMode}
             disabled={disabled || isLoading}
             autoComplete="off"
           />

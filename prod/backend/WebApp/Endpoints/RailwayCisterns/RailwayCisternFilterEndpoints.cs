@@ -772,6 +772,9 @@ public static class RailwayCisternFilterEndpoints
         if (filters.Prispiski != null && filters.Prispiski.Any())
             query = query.Where(rc => rc.Pripiska != null && filters.Prispiski.Any(p => rc.Pripiska.Contains(p)));
 
+        if (filters.HasAnyReRegistrationDate)
+            query = query.Where(rc => rc.ReRegistrationDate.HasValue || rc.ReRegistrationNextDate.HasValue);
+
         if (filters.ReRegistrationDate != null)
         {
             if (filters.ReRegistrationDate.From.HasValue)

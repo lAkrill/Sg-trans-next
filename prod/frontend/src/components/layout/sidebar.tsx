@@ -27,6 +27,7 @@ import {
   Tags,
   Recycle,
   Hash,
+  CalendarDays,
 } from "lucide-react";
 import { useCurrentUser, useVersion } from "@/hooks";
 import { Role } from "@/types/auth";
@@ -142,6 +143,11 @@ const sidebarItems: SidebarItem[] = [
     title: "Вагоны",
     href: "/cisterns",
     icon: Train,
+  },
+  {
+    title: "Перерегистрации",
+    href: "/re-registrations",
+    icon: CalendarDays,
   },
   {
     title: "Детали",
