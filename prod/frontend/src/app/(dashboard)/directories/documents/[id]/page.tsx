@@ -8,6 +8,7 @@ import {
   Badge,
   Button,
   Card,
+  CardAction,
   CardContent,
   CardDescription,
   CardHeader,
@@ -77,6 +78,21 @@ const ADD_LOCKED_FIELDS: PartEquipmentManualLockedField[] = [
 ];
 
 const EDIT_LOCKED_FIELDS: PartEquipmentManualLockedField[] = ["operation"];
+const PROCESS_LOCKED_FIELDS: PartEquipmentManualLockedField[] = [
+  "documentId",
+  "documentDate",
+  "operation",
+];
+
+type ImportFormOptionLabels = Partial<Record<keyof PartEquipmentManualFormData, string>>;
+
+type ImportRowFailure = {
+  key: string;
+  message: string;
+  partLabel?: string;
+  presets: PartEquipmentManualPresets;
+  optionLabels: ImportFormOptionLabels;
+};
 
 const EMPTY_GUID = "00000000-0000-0000-0000-000000000000";
 
@@ -85,6 +101,11 @@ const isPdfFile = (file: File) =>
 
 const isTxtFile = (file: File) =>
   file.type === "text/plain" || file.name.toLowerCase().endsWith(".txt");
+
+type ComplectationFileType = "pdf2json" | "txt2json" | "2731_json";
+
+const isTextComplectationFile = (fileType: ComplectationFileType) =>
+  fileType === "txt2json" || fileType === "2731_json";
 
 const getRequestErrorMessage = (err: unknown, fallback: string) => {
   if (!err || typeof err !== "object" || !("response" in err)) {
@@ -222,11 +243,123 @@ const findMatchingPart = (parts: PartDTO[], detail: ImportFileProcessDetail) =>
       partManufactureYear(part.manufactureYear) === (detail.Part_year?.trim() ?? "")
   );
 
+const formatImportedPart = (detail: ImportFileProcessDetail) => {
+  const stamp = detail.Part_stamp?.trim() || "—";
+  const serial = detail.Part_number?.trim() || "—";
+  const year = detail.Part_year?.trim() || "—";
+  return `${stamp}; ${serial}; ${year}`;
+};
+
+const findDepotByValue = (depots: DepotDTO[], value?: string | null) => {
+  const raw = unwrapQuotedId(value);
+  if (!raw) return undefined;
+  const key = raw.toLowerCase();
+  return depots.find(
+    (depot) =>
+      depot.id.trim().toLowerCase() === key || String(depot.code).trim().toLowerCase() === key
+  );
+};
+
+const findRepairTypeByValue = (repairTypes: RepairTypeDTO[], value?: string | null) => {
+  const repairTypeValue = value?.trim() ?? "";
+  if (!repairTypeValue) return undefined;
+  const repairTypeKey = repairTypeValue.toLowerCase();
+  const unwrapped = unwrapQuotedId(repairTypeValue).toLowerCase();
+  return (
+    repairTypes.find((item) => item.id.trim().toLowerCase() === unwrapped) ||
+    repairTypes.find((item) =>
+      [item.name, item.shortName, item.portalName, item.code].some(
+        (candidate) => candidate?.trim().toLowerCase() === repairTypeKey
+      )
+    )
+  );
+};
+
+const buildImportFormDraft = ({
+  row,
+  detail,
+  equipmentType,
+  part,
+  railwayCisternsId,
+  cisternNumber,
+  repairType,
+  jobDepot,
+  depot,
+  documentId,
+  documentDate,
+  documentLabel,
+}: {
+  row: EquipmentSectionRow;
+  detail?: ImportFileProcessDetail;
+  equipmentType?: EquipmentTypeOption;
+  part?: PartDTO;
+  railwayCisternsId: string;
+  cisternNumber?: string;
+  repairType?: RepairTypeDTO;
+  jobDepot?: DepotDTO;
+  depot?: DepotDTO;
+  documentId: string;
+  documentDate: string;
+  documentLabel?: string;
+}): Pick<ImportRowFailure, "partLabel" | "presets" | "optionLabels"> => {
+  const typeNames = [equipmentType?.name, equipmentType?.partTypeName, row.equipmentType?.name];
+  const isWheelPair = WHEEL_PAIR_CODES.has(row.code) || typeNames.some(isWheelPairTypeName);
+  const isBolster = typeNames.some(isBolsterTypeName);
+  const isInstallation = row.operation === 2;
+  const defectValue = detail?.DefectsId?.trim() ?? "";
+  const partLabel = detail ? formatImportedPart(detail) : undefined;
+  const importedNotes =
+    detail?.Notes?.trim() && detail.Notes.trim().toLowerCase() !== "null" ? detail.Notes.trim() : "";
+  const partOptionLabel = part
+    ? `${part.serialNumber || "—"} (${part.stampNumber?.value || "—"}; ${
+        partManufactureYear(part.manufactureYear) || "—"
+      })`
+    : undefined;
+
+  return {
+    partLabel,
+    presets: {
+      documentId,
+      documentDate: documentDate.slice(0, 10),
+      operation: String(row.operation),
+      equipmentTypeId: equipmentType?.id || "",
+      equipmentTypeCode: row.code || undefined,
+      railwayCisternsId,
+      repairTypesId: repairType?.id || "",
+      partsId: part?.id || "",
+      jobDepotsId: jobDepot?.id || "",
+      depotsId: depot?.id || "",
+      jobDate: detail?.JobDate?.trim() || "",
+      jobTypeId: detail?.JobTypeId?.trim() || "0",
+      notes: !part && partLabel ? partLabel : importedNotes,
+      thicknessLeft: isWheelPair ? String(toNumberOrZero(detail?.ThicknessLeft)) : "0",
+      thicknessRight: isWheelPair ? String(toNumberOrZero(detail?.ThicknessRight)) : "0",
+      truckType: isBolster ? String(toNumberOrZero(detail?.TruckType)) : "0",
+      defectsId: !isInstallation && defectValue && defectValue !== "0" ? defectValue : "",
+      adminOwnerId: nullableText(detail?.AdminOwnerId) || "",
+    },
+    optionLabels: {
+      documentId: documentLabel,
+      partsId: partOptionLabel,
+      railwayCisternsId: cisternNumber || undefined,
+      equipmentTypeId: equipmentType
+        ? `${equipmentType.code} (${equipmentType.name || row.code})`
+        : undefined,
+      jobDepotsId: jobDepot
+        ? `${jobDepot.code} (${jobDepot.shortName || jobDepot.name})`
+        : undefined,
+      depotsId: depot ? `${depot.code} (${depot.shortName || depot.name})` : undefined,
+      repairTypesId: repairType ? `${repairType.name} (${repairType.code})` : undefined,
+    },
+  };
+};
+
 const insertMissingEquipments = async ({
   equipments,
   details,
   documentId,
   documentDate,
+  documentLabel,
   fallbackCisternId,
   fallbackRepairTypeId,
 }: {
@@ -234,6 +367,7 @@ const insertMissingEquipments = async ({
   details: ImportFileProcessDetail[];
   documentId: string;
   documentDate: string;
+  documentLabel?: string;
   fallbackCisternId: string;
   fallbackRepairTypeId: string;
 }) => {
@@ -256,98 +390,115 @@ const insertMissingEquipments = async ({
 
   const partsByType = new Map<string, PartDTO[]>();
   const usedDetails = new Set<number>();
-  const failures: Array<{ key: string; message: string }> = [];
+  const failures: ImportRowFailure[] = [];
   let inserted = 0;
   let skipped = 0;
 
-  const skipRow = (row: EquipmentSectionRow, message: string) => {
+  const skipRow = (
+    row: EquipmentSectionRow,
+    message: string,
+    draft: Pick<ImportRowFailure, "partLabel" | "presets" | "optionLabels">
+  ) => {
     skipped += 1;
-    failures.push({ key: row.key, message });
+    failures.push({ key: row.key, message, ...draft });
   };
 
   for (const row of missingRows) {
-    const detailIndex = findPdfWheelDetail(details, usedDetails, row.code, row.operation);
-    if (detailIndex < 0) {
-      skipRow(row, "В ответе PDF нет строки с этим кодом и операцией");
-      continue;
-    }
-    usedDetails.add(detailIndex);
-    const detail = details[detailIndex];
     const equipmentType = equipmentTypes.find((item) => item.code === row.code);
+    const detailIndex = findPdfWheelDetail(details, usedDetails, row.code, row.operation);
+    const detail = detailIndex >= 0 ? details[detailIndex] : undefined;
+    if (detail) usedDetails.add(detailIndex);
+
+    let part: PartDTO | undefined;
+    if (detail && equipmentType?.partTypeId) {
+      let parts = partsByType.get(equipmentType.partTypeId);
+      if (!parts) {
+        const response = await api.get<PartDTO[]>("/api/parts/all", {
+          params: { typeId: equipmentType.partTypeId },
+        });
+        parts = Array.isArray(response.data) ? response.data : [];
+        partsByType.set(equipmentType.partTypeId, parts);
+      }
+      part = findMatchingPart(parts, detail);
+    }
+
+    const wagonNumber = detail?.RailwayCisternsId?.trim() ?? "";
+    const cistern = wagonNumber
+      ? cisterns.find((item) => item.number === wagonNumber)
+      : undefined;
+    const railwayCisternsId = cistern?.id || fallbackCisternId || "";
+    const repairType =
+      findRepairTypeByValue(repairTypes, detail?.RepairTypesId) ||
+      repairTypes.find((item) => item.id === fallbackRepairTypeId);
+    const jobDepot = findDepotByValue(depots, detail?.JobDepotsId);
+    const depot = findDepotByValue(depots, detail?.DepotsId);
+    const draft = buildImportFormDraft({
+      row,
+      detail,
+      equipmentType,
+      part,
+      railwayCisternsId,
+      cisternNumber: cistern?.number || wagonNumber || undefined,
+      repairType,
+      jobDepot,
+      depot,
+      documentId,
+      documentDate,
+      documentLabel,
+    });
+
+    if (!detail) {
+      skipRow(row, "В ответе PDF нет строки с этим кодом и операцией", draft);
+      continue;
+    }
     if (!equipmentType?.partTypeId) {
-      skipRow(row, "Не найден тип оборудования");
+      skipRow(row, "Не найден тип оборудования", draft);
       continue;
     }
-
-    let parts = partsByType.get(equipmentType.partTypeId);
-    if (!parts) {
-      const response = await api.get<PartDTO[]>("/api/parts/all", {
-        params: { typeId: equipmentType.partTypeId },
-      });
-      parts = Array.isArray(response.data) ? response.data : [];
-      partsByType.set(equipmentType.partTypeId, parts);
-    }
-
-    const part = findMatchingPart(parts, detail);
     if (!part) {
-      skipRow(row, "Деталь не найдена в справочнике");
+      skipRow(row, `Деталь не найдена в справочнике (${formatImportedPart(detail)})`, draft);
       continue;
     }
-
-    const wagonNumber = detail.RailwayCisternsId?.trim() ?? "";
-    const railwayCisternsId =
-      cisterns.find((cistern) => cistern.number === wagonNumber)?.id || fallbackCisternId || null;
     if (row.operation === 2 && !railwayCisternsId) {
-      skipRow(row, "Не найден вагон для установки");
+      skipRow(row, "Не найден вагон для установки", draft);
       continue;
     }
 
-    const repairTypeValue = detail.RepairTypesId?.trim() ?? "";
-    const repairTypeKey = repairTypeValue.toLowerCase();
-    const repairTypesId =
-      repairTypes.find((item) => item.id.trim().toLowerCase() === unwrapQuotedId(repairTypeValue).toLowerCase())
-        ?.id ||
-      repairTypes.find((item) =>
-        [item.name, item.shortName, item.portalName, item.code].some(
-          (value) => value?.trim().toLowerCase() === repairTypeKey
-        )
-      )?.id ||
-      fallbackRepairTypeId ||
-      "";
+    const repairTypesId = repairType?.id || fallbackRepairTypeId || "";
     if (!repairTypesId) {
-      skipRow(row, "Не найден вид ремонта");
+      skipRow(row, "Не найден вид ремонта", draft);
       continue;
     }
+
     const notes = detail.Notes?.trim() || null;
     const typeNames = [equipmentType.name, equipmentType.partTypeName];
     const isWheelPair = typeNames.some(isWheelPairTypeName);
     const isBolster = typeNames.some(isBolsterTypeName);
-    const jobDepot = depots.find((depot) => String(depot.code) === (detail.JobDepotsId?.trim() ?? ""));
     const isInstallation = row.operation === 2;
 
     try {
       await partEquipmentApi.create({
-      railwayCisternsId: railwayCisternsId || null,
-      operation: row.operation,
-      equipmentTypeId: equipmentType.id,
-      defectsId: isInstallation ? null : nullableText(detail.DefectsId) ?? "0",
-      adminOwnerId: nullableText(detail.AdminOwnerId),
-      partsId: part.id,
-      jobDepotsId: jobDepot?.id ?? null,
-      jobDate: detail.JobDate?.trim() || null,
-      jobTypeId: nullableText(detail.JobTypeId),
-      thicknessLeft: isWheelPair ? toNumberOrZero(detail.ThicknessLeft) : 0,
-      thicknessRight: isWheelPair ? toNumberOrZero(detail.ThicknessRight) : 0,
-      truckType: isBolster ? toNumberOrZero(detail.TruckType) : 0,
-      notes,
-      documentId,
-      documentDate: documentDate || null,
-      depotsId: isInstallation ? null : unwrapQuotedId(detail.DepotsId) || null,
-      repairTypesId,
-    });
+        railwayCisternsId: railwayCisternsId || null,
+        operation: row.operation,
+        equipmentTypeId: equipmentType.id,
+        defectsId: isInstallation ? null : nullableText(detail.DefectsId) ?? "0",
+        adminOwnerId: nullableText(detail.AdminOwnerId),
+        partsId: part.id,
+        jobDepotsId: jobDepot?.id ?? null,
+        jobDate: detail.JobDate?.trim() || null,
+        jobTypeId: nullableText(detail.JobTypeId),
+        thicknessLeft: isWheelPair ? toNumberOrZero(detail.ThicknessLeft) : 0,
+        thicknessRight: isWheelPair ? toNumberOrZero(detail.ThicknessRight) : 0,
+        truckType: isBolster ? toNumberOrZero(detail.TruckType) : 0,
+        notes,
+        documentId,
+        documentDate: documentDate || null,
+        depotsId: isInstallation ? null : unwrapQuotedId(detail.DepotsId) || null,
+        repairTypesId,
+      });
       inserted += 1;
     } catch (err: unknown) {
-      skipRow(row, formatPostError(err));
+      skipRow(row, formatPostError(err), draft);
     }
   }
 
@@ -655,6 +806,7 @@ function EquipmentSectionTable({
   onAdd,
   onEdit,
   onDelete,
+  onProcess,
   rowErrors,
 }: {
   items: PartEquipmentDTO[];
@@ -665,7 +817,8 @@ function EquipmentSectionTable({
   onAdd?: (row: EquipmentSectionRow) => void;
   onEdit?: (item: PartEquipmentDTO) => void;
   onDelete?: (item: PartEquipmentDTO) => void;
-  rowErrors?: Record<string, string>;
+  onProcess?: (row: EquipmentSectionRow) => void;
+  rowErrors?: Record<string, ImportRowFailure>;
 }) {
   const rows = buildSectionRows(items, requiredCodes);
 
@@ -703,6 +856,7 @@ function EquipmentSectionTable({
         {rows.map((row) => {
           const operation = getOperationBadge(row.operation);
           const item = row.item;
+          const failure = rowErrors?.[row.key];
 
           return (
             <TableRow
@@ -723,6 +877,8 @@ function EquipmentSectionTable({
                   <PartPageLink partId={item.partsId || item.part?.partId}>
                     {getPartLabel(item)}
                   </PartPageLink>
+                ) : failure?.partLabel ? (
+                  <span>{failure.partLabel}</span>
                 ) : (
                   "—"
                 )}
@@ -765,7 +921,7 @@ function EquipmentSectionTable({
               </TableCell>
               <TableCell className="w-[1%] whitespace-nowrap">
                 <div className="flex w-max items-center justify-end gap-2">
-                  {rowErrors?.[row.key] ? (
+                  {failure ? (
                     <Tooltip>
                       <TooltipTrigger asChild>
                         <span className="inline-flex">
@@ -773,11 +929,15 @@ function EquipmentSectionTable({
                         </span>
                       </TooltipTrigger>
                       <TooltipContent className="max-w-sm whitespace-pre-wrap text-left">
-                        {rowErrors[row.key]}
+                        {failure.message}
                       </TooltipContent>
                     </Tooltip>
                   ) : null}
-                  {row.isMissing ? (
+                  {failure ? (
+                    <Button variant="outline" size="sm" onClick={() => onProcess?.(row)}>
+                      Обработать
+                    </Button>
+                  ) : row.isMissing ? (
                     <Button
                       variant="outline"
                       size="sm"
@@ -897,27 +1057,35 @@ export default function DocumentViewPage() {
   const [formOpen, setFormOpen] = useState(false);
   const [formPresets, setFormPresets] = useState<PartEquipmentManualPresets>({});
   const [editingItem, setEditingItem] = useState<PartEquipmentDTO | null>(null);
-  const [processingKind, setProcessingKind] = useState<"pdf" | "txt" | null>(null);
+  const [processingKind, setProcessingKind] = useState<"pdf" | "txt" | "2731" | null>(null);
   const [pdfImportError, setPdfImportError] = useState<string | null>(null);
   const [pdfImportResult, setPdfImportResult] = useState<ImportFileProcessResponse | null>(null);
   const [pdfFillNote, setPdfFillNote] = useState<string | null>(null);
-  const [pdfRowErrors, setPdfRowErrors] = useState<Record<string, string>>({});
+  const [pdfRowErrors, setPdfRowErrors] = useState<Record<string, ImportRowFailure>>({});
+  const [formLockedFields, setFormLockedFields] =
+    useState<PartEquipmentManualLockedField[]>(ADD_LOCKED_FIELDS);
+  const [formOptionLabels, setFormOptionLabels] = useState<ImportFormOptionLabels>();
+  const [processingRowKey, setProcessingRowKey] = useState<string | null>(null);
+  const [removalFillSection, setRemovalFillSection] = useState<
+    "wheels" | "trucks" | "couplers" | null
+  >(null);
+  const [removalFillNotes, setRemovalFillNotes] = useState<
+    Partial<Record<"wheels" | "trucks" | "couplers", { text: string; error: boolean }>>
+  >({});
   const [pdfMismatchOpen, setPdfMismatchOpen] = useState(false);
   const [deletingItem, setDeletingItem] = useState<PartEquipmentDTO | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const pdfFileInputRef = useRef<HTMLInputElement>(null);
   const txtFileInputRef = useRef<HTMLInputElement>(null);
+  const spravka2731FileInputRef = useRef<HTMLInputElement>(null);
 
-  const processComplectationFile = async (
-    file: File,
-    fileType: "pdf2json" | "txt2json"
-  ) => {
+  const processComplectationFile = async (file: File, fileType: ComplectationFileType) => {
     setPdfImportError(null);
     setPdfImportResult(null);
     setPdfFillNote(null);
     setPdfRowErrors({});
-    setProcessingKind(fileType === "txt2json" ? "txt" : "pdf");
+    setProcessingKind(fileType === "2731_json" ? "2731" : fileType === "txt2json" ? "txt" : "pdf");
 
     try {
       const result = await importFilesApi.processImportFile(file, fileType);
@@ -937,10 +1105,17 @@ export default function DocumentViewPage() {
         details: result.details ?? [],
         documentId: currentDocument?.id ?? documentId,
         documentDate: currentDocument?.date?.slice(0, 10) ?? "",
+        documentLabel: currentDocument
+          ? `${currentDocument.number} (${currentDocument.author || "—"}, ${formatDate(
+              currentDocument.date,
+              "ru-RU",
+              "—"
+            )})`
+          : undefined,
         fallbackCisternId: majorityCisternId,
         fallbackRepairTypeId: majorityRepairTypeId,
       });
-      setPdfRowErrors(Object.fromEntries(fill.failures.map((failure) => [failure.key, failure.message])));
+      setPdfRowErrors(Object.fromEntries(fill.failures.map((failure) => [failure.key, failure])));
       if (fill.inserted > 0) {
         queryClient.invalidateQueries({ queryKey: partEquipmentKeys.byDocument(documentId) });
         queryClient.invalidateQueries({ queryKey: partEquipmentKeys.all });
@@ -951,7 +1126,7 @@ export default function DocumentViewPage() {
         try {
           const extension = file.name.includes(".")
             ? file.name.slice(file.name.lastIndexOf(".")).toLowerCase()
-            : fileType === "txt2json"
+            : isTextComplectationFile(fileType)
               ? ".txt"
               : ".pdf";
           const uniqueFileName = `${uuidv4()}${extension}`;
@@ -991,15 +1166,16 @@ export default function DocumentViewPage() {
   };
 
   const handleComplectationFileChange =
-    (fileType: "pdf2json" | "txt2json") => async (event: ChangeEvent<HTMLInputElement>) => {
+    (fileType: ComplectationFileType) => async (event: ChangeEvent<HTMLInputElement>) => {
       const file = event.target.files?.[0];
       event.target.value = "";
       if (!file) return;
 
-      const isValid = fileType === "txt2json" ? isTxtFile(file) : isPdfFile(file);
+      const isTextFile = isTextComplectationFile(fileType);
+      const isValid = isTextFile ? isTxtFile(file) : isPdfFile(file);
       if (!isValid) {
         setPdfImportResult(null);
-        setPdfImportError(fileType === "txt2json" ? "Выберите файл TXT" : "Выберите файл PDF");
+        setPdfImportError(isTextFile ? "Выберите файл TXT" : "Выберите файл PDF");
         return;
       }
 
@@ -1009,6 +1185,9 @@ export default function DocumentViewPage() {
   const handleAddRow = (row: EquipmentSectionRow) => {
     const document = documentItem ?? equipments[0]?.document;
     setEditingItem(null);
+    setProcessingRowKey(null);
+    setFormOptionLabels(undefined);
+    setFormLockedFields(ADD_LOCKED_FIELDS);
     setFormPresets({
       documentId: document?.id ?? documentId,
       documentDate: document?.date?.slice(0, 10) ?? "",
@@ -1023,16 +1202,176 @@ export default function DocumentViewPage() {
 
   const handleEditRow = (item: PartEquipmentDTO) => {
     setEditingItem(item);
+    setProcessingRowKey(null);
+    setFormLockedFields(EDIT_LOCKED_FIELDS);
+    setFormOptionLabels(getEquipmentOptionLabels(item));
     setFormPresets(equipmentToPresets(item));
+    setFormOpen(true);
+  };
+
+  const handleProcessRow = (row: EquipmentSectionRow) => {
+    const failure = pdfRowErrors[row.key];
+    if (!failure) return;
+    setEditingItem(null);
+    setProcessingRowKey(row.key);
+    setFormLockedFields(PROCESS_LOCKED_FIELDS);
+    setFormOptionLabels(failure.optionLabels);
+    setFormPresets(failure.presets);
     setFormOpen(true);
   };
 
   const handleFormOpenChange = (open: boolean) => {
     setFormOpen(open);
-    if (!open) setEditingItem(null);
+    if (!open) {
+      setEditingItem(null);
+      setProcessingRowKey(null);
+    }
+  };
+
+  const handleFillRemovedFromInstalled = async (
+    section: "wheels" | "trucks" | "couplers",
+    codes: readonly number[]
+  ) => {
+    const codeSet = new Set<number>(codes);
+    setRemovalFillSection(section);
+    setRemovalFillNotes((current) => ({ ...current, [section]: undefined }));
+
+    try {
+      let cisternId = majorityCisternId;
+      if (!cisternId && trainNumber) {
+        const cisterns = await cisternsApi.getAllIdAndNumbers();
+        cisternId = cisterns.find((cistern) => cistern.number === trainNumber)?.id ?? "";
+      }
+      if (!cisternId) {
+        setRemovalFillNotes((current) => ({
+          ...current,
+          [section]: { text: "Не найден вагон для запроса установленных деталей", error: true },
+        }));
+        return;
+      }
+
+      const lastEquipments = await partEquipmentApi.getLastByCistern(cisternId);
+      const removedCodes = new Set<number>();
+      for (const item of equipments) {
+        const code = getEquipmentTypeCode(item);
+        if (Number(item.operation) === 1 && code != null && codeSet.has(code)) {
+          removedCodes.add(code);
+        }
+      }
+      const document = documentItem ?? equipments[0]?.document;
+      const documentDate = document?.date?.slice(0, 10) ?? "";
+      const depotId = getMajorityString(
+        equipments.map((item) => item.depotsId || item.depot?.id)
+      );
+      const candidates = lastEquipments.filter((equipment) => {
+        const last = equipment.lastEquipment;
+        const code = Number(last?.equipmentType?.code);
+        const partId = last?.partsId || last?.part?.partId;
+        const sourceDocumentId = last?.documentId || last?.document?.id;
+        return (
+          Number.isFinite(code) &&
+          codeSet.has(code) &&
+          Number(last?.operation) === 2 &&
+          !removedCodes.has(code) &&
+          sourceDocumentId !== documentId &&
+          isMeaningfulId(partId)
+        );
+      });
+
+      if (!candidates.length) {
+        setRemovalFillNotes((current) => ({
+          ...current,
+          [section]: {
+            text: "Нет установленных деталей, которые можно привязать как снятые",
+            error: true,
+          },
+        }));
+        return;
+      }
+
+      let created = 0;
+      let failed = 0;
+      const createdCodes: number[] = [];
+      for (const equipment of candidates) {
+        const last = equipment.lastEquipment;
+        const code = last.equipmentType?.code;
+        const partId = last.partsId || last.part?.partId;
+        const equipmentTypeId =
+          last.equipmentTypeId || last.equipmentType?.id || equipment.equipmentTypeId;
+        if (!isMeaningfulId(partId) || !isMeaningfulId(equipmentTypeId) || code == null) {
+          failed += 1;
+          continue;
+        }
+
+        try {
+          await partEquipmentApi.create({
+            railwayCisternsId: cisternId,
+            operation: 1,
+            equipmentTypeId,
+            defectsId: "0",
+            adminOwnerId: last.adminOwnerId ?? null,
+            partsId: partId,
+            jobDepotsId: last.jobDepotsId || last.jobDepot?.id || null,
+            jobDate: last.jobDate || null,
+            jobTypeId: last.jobTypeId ?? null,
+            thicknessLeft: last.thicknessLeft ?? 0,
+            thicknessRight: last.thicknessRight ?? 0,
+            truckType: last.truckType ?? 0,
+            notes:
+              last.notes && last.notes.trim().toLowerCase() !== "null" ? last.notes.trim() : null,
+            documentId: document?.id ?? documentId,
+            documentDate: documentDate || null,
+            depotsId: last.depotsId || last.depot?.id || depotId || null,
+            repairTypesId: majorityRepairTypeId || getItemRepairTypesId(last) || null,
+          });
+          created += 1;
+          createdCodes.push(code);
+        } catch {
+          failed += 1;
+        }
+      }
+
+      if (created > 0) {
+        setPdfRowErrors((current) => {
+          const next = { ...current };
+          for (const code of createdCodes) delete next[`missing-1-${code}`];
+          return next;
+        });
+        queryClient.invalidateQueries({ queryKey: partEquipmentKeys.byDocument(documentId) });
+        queryClient.invalidateQueries({ queryKey: partEquipmentKeys.all });
+      }
+
+      setRemovalFillNotes((current) => ({
+        ...current,
+        [section]: {
+          text: created
+            ? `Добавлено снятий: ${created}${failed ? `, не удалось: ${failed}` : ""}`
+            : "Не удалось создать записи снятия",
+          error: created === 0,
+        },
+      }));
+    } catch (err: unknown) {
+      setRemovalFillNotes((current) => ({
+        ...current,
+        [section]: {
+          text: getRequestErrorMessage(err, "Не удалось загрузить установленные детали"),
+          error: true,
+        },
+      }));
+    } finally {
+      setRemovalFillSection(null);
+    }
   };
 
   const handleFormSuccess = () => {
+    if (processingRowKey) {
+      const resolvedKey = processingRowKey;
+      setPdfRowErrors((current) => {
+        const next = { ...current };
+        delete next[resolvedKey];
+        return next;
+      });
+    }
     queryClient.invalidateQueries({ queryKey: partEquipmentKeys.byDocument(documentId) });
     queryClient.invalidateQueries({ queryKey: partEquipmentKeys.all });
   };
@@ -1139,6 +1478,13 @@ export default function DocumentViewPage() {
               className="hidden"
               onChange={handleComplectationFileChange("txt2json")}
             />
+            <input
+              ref={spravka2731FileInputRef}
+              type="file"
+              accept="text/plain,.txt"
+              className="hidden"
+              onChange={handleComplectationFileChange("2731_json")}
+            />
             <Button
               type="button"
               variant="outline"
@@ -1172,6 +1518,24 @@ export default function DocumentViewPage() {
                 <>
                   <Upload className="mr-2 h-4 w-4" />
                   Загрузить комплектацию из TXT (4634)
+                </>
+              )}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={processingKind !== null}
+              onClick={() => spravka2731FileInputRef.current?.click()}
+            >
+              {processingKind === "2731" ? (
+                <>
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  Обработка...
+                </>
+              ) : (
+                <>
+                  <Upload className="mr-2 h-4 w-4" />
+                  Загрузить справку 2731 (TXT)
                 </>
               )}
             </Button>
@@ -1250,6 +1614,35 @@ export default function DocumentViewPage() {
                   ? `Записей: ${groupedEquipments.wheels.length}`
                   : "Нет записей по колесным парам"}
               </CardDescription>
+              <CardAction className="flex flex-col items-end gap-1">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={removalFillSection !== null}
+                  onClick={() => handleFillRemovedFromInstalled("wheels", WHEEL_PAIR_CODE_LIST)}
+                >
+                  {removalFillSection === "wheels" ? (
+                    <>
+                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                      Заполнение...
+                    </>
+                  ) : (
+                    "Заполнить снятые по установленным"
+                  )}
+                </Button>
+                {removalFillNotes.wheels ? (
+                  <p
+                    className={`max-w-xs text-right text-xs ${
+                      removalFillNotes.wheels.error
+                        ? "text-red-600 dark:text-red-400"
+                        : "text-green-600 dark:text-green-400"
+                    }`}
+                  >
+                    {removalFillNotes.wheels.text}
+                  </p>
+                ) : null}
+              </CardAction>
             </CardHeader>
             <CardContent>
               <EquipmentSectionTable
@@ -1261,6 +1654,7 @@ export default function DocumentViewPage() {
                 onAdd={handleAddRow}
                 onEdit={handleEditRow}
                 onDelete={handleDeleteRequest}
+                onProcess={handleProcessRow}
               />
             </CardContent>
           </Card>
@@ -1273,6 +1667,35 @@ export default function DocumentViewPage() {
                   ? `Записей: ${groupedEquipments.trucks.length}`
                   : "Нет записей по деталям тележек"}
               </CardDescription>
+              <CardAction className="flex flex-col items-end gap-1">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={removalFillSection !== null}
+                  onClick={() => handleFillRemovedFromInstalled("trucks", TRUCK_PART_CODE_LIST)}
+                >
+                  {removalFillSection === "trucks" ? (
+                    <>
+                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                      Заполнение...
+                    </>
+                  ) : (
+                    "Заполнить снятые по установленным"
+                  )}
+                </Button>
+                {removalFillNotes.trucks ? (
+                  <p
+                    className={`max-w-xs text-right text-xs ${
+                      removalFillNotes.trucks.error
+                        ? "text-red-600 dark:text-red-400"
+                        : "text-green-600 dark:text-green-400"
+                    }`}
+                  >
+                    {removalFillNotes.trucks.text}
+                  </p>
+                ) : null}
+              </CardAction>
             </CardHeader>
             <CardContent>
               <EquipmentSectionTable
@@ -1284,6 +1707,7 @@ export default function DocumentViewPage() {
                 onAdd={handleAddRow}
                 onEdit={handleEditRow}
                 onDelete={handleDeleteRequest}
+                onProcess={handleProcessRow}
               />
             </CardContent>
           </Card>
@@ -1296,6 +1720,35 @@ export default function DocumentViewPage() {
                   ? `Записей: ${groupedEquipments.couplers.length}`
                   : "Нет записей по автосцепному оборудованию"}
               </CardDescription>
+              <CardAction className="flex flex-col items-end gap-1">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={removalFillSection !== null}
+                  onClick={() => handleFillRemovedFromInstalled("couplers", COUPLER_CODE_LIST)}
+                >
+                  {removalFillSection === "couplers" ? (
+                    <>
+                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                      Заполнение...
+                    </>
+                  ) : (
+                    "Заполнить снятые по установленным"
+                  )}
+                </Button>
+                {removalFillNotes.couplers ? (
+                  <p
+                    className={`max-w-xs text-right text-xs ${
+                      removalFillNotes.couplers.error
+                        ? "text-red-600 dark:text-red-400"
+                        : "text-green-600 dark:text-green-400"
+                    }`}
+                  >
+                    {removalFillNotes.couplers.text}
+                  </p>
+                ) : null}
+              </CardAction>
             </CardHeader>
             <CardContent>
               <EquipmentSectionTable
@@ -1306,6 +1759,7 @@ export default function DocumentViewPage() {
                 onAdd={handleAddRow}
                 onEdit={handleEditRow}
                 onDelete={handleDeleteRequest}
+                onProcess={handleProcessRow}
               />
             </CardContent>
           </Card>
@@ -1368,9 +1822,9 @@ export default function DocumentViewPage() {
         open={formOpen}
         onOpenChange={handleFormOpenChange}
         presets={formPresets}
-        lockedFields={editingItem ? EDIT_LOCKED_FIELDS : ADD_LOCKED_FIELDS}
+        lockedFields={formLockedFields}
         equipmentId={editingItem?.id}
-        optionLabels={editingItem ? getEquipmentOptionLabels(editingItem) : undefined}
+        optionLabels={formOptionLabels}
         onSuccess={handleFormSuccess}
       />
     </div>
