@@ -6,9 +6,9 @@ export type ImportFileType = "pdf" | "txt" | "pdf2json" | "txt2json" | "2731_jso
 
 export interface ImportFileProcessDetail {
   Id?: string;
-  RailwayCisternsId?: string;
-  DepotsId?: string;
-  RepairTypesId?: string;
+  RailwayCisternsId?: string | number;
+  DepotsId?: string | number;
+  RepairTypesId?: string | number;
   DocumetnsId?: string | null;
   DocumetnDate?: string;
   Operation?: number | string;
@@ -18,7 +18,7 @@ export interface ImportFileProcessDetail {
   Part_stamp?: string;
   Part_number?: string;
   Part_year?: string;
-  JobDepotsId?: string;
+  JobDepotsId?: string | number;
   JobDate?: string;
   JobTypeId?: string;
   ThicknessLeft?: string;

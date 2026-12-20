@@ -39,7 +39,14 @@ import {
   getDocumentTypeLabel,
 } from "@/components/documents-filter";
 import { formatDate } from "@/lib/formatDate";
-import type { DepotDTO, DocumentDTO, PartDTO, PartEquipmentDTO, RepairTypeDTO } from "@/types/directories";
+import type {
+  DepotDTO,
+  DocumentDTO,
+  LastEquipmentDTO,
+  PartDTO,
+  PartEquipmentDTO,
+  RepairTypeDTO,
+} from "@/types/directories";
 import {
   Dialog,
   DialogContent,
@@ -158,7 +165,7 @@ const pdfResultMatchesDocument = (
 
   return details.every((detail) => {
     const dateMatches = toComparableDate(detail.DocumetnDate) === expectedDate;
-    const responseWagonNumber = detail.RailwayCisternsId?.trim() ?? "";
+    const responseWagonNumber = unwrapQuotedId(detail.RailwayCisternsId);
     const wagonMatches = !wagonNumber || responseWagonNumber === wagonNumber;
     return dateMatches && wagonMatches;
   });
@@ -186,14 +193,39 @@ const isBolsterTypeName = (name?: string) => {
   return value.includes("надрессор") || value.includes("надрисор") || value.includes("bolster");
 };
 
-const unwrapQuotedId = (value?: string | null) => value?.trim().replace(/^'+|'+$/g, "") ?? "";
+const unwrapQuotedId = (value?: string | number | null) =>
+  value == null ? "" : String(value).trim().replace(/^'+|'+$/g, "");
 
-const nullableText = (value?: string | null) => {
-  const trimmed = value?.trim() ?? "";
+const GUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const isGuid = (value?: string | null) => !!value && GUID_PATTERN.test(value.trim());
+
+const normalizeDepotCode = (value?: string | number | null) =>
+  unwrapQuotedId(value).replace(/^0+(?=\d)/, "").toLowerCase();
+
+const nullableText = (value?: string | number | null) => {
+  const trimmed = unwrapQuotedId(value);
   return trimmed && trimmed !== "0" ? trimmed : null;
 };
 
-const toNumberOrZero = (value?: string | null) => {
+const getDetailValue = (
+  detail: ImportFileProcessDetail | undefined,
+  ...keys: Array<keyof ImportFileProcessDetail | string>
+) => {
+  if (!detail) return "";
+  const record = detail as Record<string, unknown>;
+  for (const key of keys) {
+    const value = record[key];
+    if (typeof value === "string" || typeof value === "number") {
+      const text = unwrapQuotedId(value);
+      if (text) return text;
+    }
+  }
+  return "";
+};
+
+const toNumberOrZero = (value?: string | number | null) => {
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : 0;
 };
@@ -204,10 +236,11 @@ const partManufactureYear = (value?: PartDTO["manufactureYear"]) => {
   return String(value.year);
 };
 
-const samePartCode = (left?: string | null, right?: string | null) => {
-  const normalize = (value?: string | null) => value?.trim().replace(/^0+(?=\d)/, "") ?? "";
-  const a = left?.trim() ?? "";
-  const b = right?.trim() ?? "";
+const samePartCode = (left?: string | number | null, right?: string | number | null) => {
+  const normalize = (value?: string | number | null) =>
+    unwrapQuotedId(value).replace(/^0+(?=\d)/, "");
+  const a = unwrapQuotedId(left);
+  const b = unwrapQuotedId(right);
   if (!a || !b) return false;
   return a === b || normalize(a) === normalize(b);
 };
@@ -240,31 +273,39 @@ const findMatchingPart = (parts: PartDTO[], detail: ImportFileProcessDetail) =>
     (part) =>
       samePartCode(part.serialNumber, detail.Part_number) &&
       samePartCode(part.stampNumber?.value, detail.Part_stamp) &&
-      partManufactureYear(part.manufactureYear) === (detail.Part_year?.trim() ?? "")
+      partManufactureYear(part.manufactureYear) === unwrapQuotedId(detail.Part_year)
   );
 
 const formatImportedPart = (detail: ImportFileProcessDetail) => {
-  const stamp = detail.Part_stamp?.trim() || "—";
-  const serial = detail.Part_number?.trim() || "—";
-  const year = detail.Part_year?.trim() || "—";
+  const stamp = unwrapQuotedId(detail.Part_stamp) || "—";
+  const serial = unwrapQuotedId(detail.Part_number) || "—";
+  const year = unwrapQuotedId(detail.Part_year) || "—";
   return `${stamp}; ${serial}; ${year}`;
 };
 
-const findDepotByValue = (depots: DepotDTO[], value?: string | null) => {
+const findDepotByValue = (depots: DepotDTO[], value?: string | number | null) => {
   const raw = unwrapQuotedId(value);
   if (!raw) return undefined;
   const key = raw.toLowerCase();
-  return depots.find(
-    (depot) =>
-      depot.id.trim().toLowerCase() === key || String(depot.code).trim().toLowerCase() === key
-  );
+  const codeKey = normalizeDepotCode(raw);
+  return depots.find((depot) => {
+    if (depot.id?.trim().toLowerCase() === key) return true;
+    const depotCode = String(depot.code ?? "").trim();
+    return depotCode.toLowerCase() === key || normalizeDepotCode(depotCode) === codeKey;
+  });
 };
 
-const findRepairTypeByValue = (repairTypes: RepairTypeDTO[], value?: string | null) => {
-  const repairTypeValue = value?.trim() ?? "";
+const resolveDepotId = (depot: DepotDTO | undefined, value?: string | number | null) => {
+  if (depot?.id) return depot.id;
+  const raw = unwrapQuotedId(value);
+  return isGuid(raw) ? raw : null;
+};
+
+const findRepairTypeByValue = (repairTypes: RepairTypeDTO[], value?: string | number | null) => {
+  const repairTypeValue = unwrapQuotedId(value);
   if (!repairTypeValue) return undefined;
   const repairTypeKey = repairTypeValue.toLowerCase();
-  const unwrapped = unwrapQuotedId(repairTypeValue).toLowerCase();
+  const unwrapped = repairTypeKey;
   return (
     repairTypes.find((item) => item.id.trim().toLowerCase() === unwrapped) ||
     repairTypes.find((item) =>
@@ -306,10 +347,11 @@ const buildImportFormDraft = ({
   const isWheelPair = WHEEL_PAIR_CODES.has(row.code) || typeNames.some(isWheelPairTypeName);
   const isBolster = typeNames.some(isBolsterTypeName);
   const isInstallation = row.operation === 2;
-  const defectValue = detail?.DefectsId?.trim() ?? "";
+  const defectValue = unwrapQuotedId(detail?.DefectsId);
   const partLabel = detail ? formatImportedPart(detail) : undefined;
+  const importedNotesRaw = unwrapQuotedId(detail?.Notes);
   const importedNotes =
-    detail?.Notes?.trim() && detail.Notes.trim().toLowerCase() !== "null" ? detail.Notes.trim() : "";
+    importedNotesRaw && importedNotesRaw.toLowerCase() !== "null" ? importedNotesRaw : "";
   const partOptionLabel = part
     ? `${part.serialNumber || "—"} (${part.stampNumber?.value || "—"}; ${
         partManufactureYear(part.manufactureYear) || "—"
@@ -329,8 +371,8 @@ const buildImportFormDraft = ({
       partsId: part?.id || "",
       jobDepotsId: jobDepot?.id || "",
       depotsId: depot?.id || "",
-      jobDate: detail?.JobDate?.trim() || "",
-      jobTypeId: detail?.JobTypeId?.trim() || "0",
+      jobDate: unwrapQuotedId(detail?.JobDate) || "",
+      jobTypeId: unwrapQuotedId(detail?.JobTypeId) || "0",
       notes: !part && partLabel ? partLabel : importedNotes,
       thicknessLeft: isWheelPair ? String(toNumberOrZero(detail?.ThicknessLeft)) : "0",
       thicknessRight: isWheelPair ? String(toNumberOrZero(detail?.ThicknessRight)) : "0",
@@ -382,15 +424,23 @@ const insertMissingEquipments = async ({
   if (!missingRows.length) return { inserted: 0, skipped: 0, failures: [] };
 
   const [equipmentTypes, depots, repairTypes, cisterns] = await Promise.all([
-    api.get<EquipmentTypeOption[]>("/api/equipment-types/all").then((response) => response.data),
-    api.get<DepotDTO[]>("/api/depots/all").then((response) => response.data),
-    api.get<RepairTypeDTO[]>("/api/repair-types/all").then((response) => response.data),
+    api.get<EquipmentTypeOption[]>("/api/equipment-types/all").then((response) =>
+      Array.isArray(response.data) ? response.data : []
+    ),
+    api.get<DepotDTO[]>("/api/depots/all").then((response) =>
+      Array.isArray(response.data) ? response.data : []
+    ),
+    api.get<RepairTypeDTO[]>("/api/repair-types/all").then((response) =>
+      Array.isArray(response.data) ? response.data : []
+    ),
     cisternsApi.getAllIdAndNumbers(),
   ]);
 
   const partsByType = new Map<string, PartDTO[]>();
   const usedDetails = new Set<number>();
   const failures: ImportRowFailure[] = [];
+  const fallbackDepotValue =
+    details.map((item) => getDetailValue(item, "DepotsId", "depotsId")).find(Boolean) ?? "";
   let inserted = 0;
   let skipped = 0;
 
@@ -422,7 +472,7 @@ const insertMissingEquipments = async ({
       part = findMatchingPart(parts, detail);
     }
 
-    const wagonNumber = detail?.RailwayCisternsId?.trim() ?? "";
+    const wagonNumber = unwrapQuotedId(detail?.RailwayCisternsId);
     const cistern = wagonNumber
       ? cisterns.find((item) => item.number === wagonNumber)
       : undefined;
@@ -430,8 +480,10 @@ const insertMissingEquipments = async ({
     const repairType =
       findRepairTypeByValue(repairTypes, detail?.RepairTypesId) ||
       repairTypes.find((item) => item.id === fallbackRepairTypeId);
-    const jobDepot = findDepotByValue(depots, detail?.JobDepotsId);
-    const depot = findDepotByValue(depots, detail?.DepotsId);
+    const jobDepotValue = getDetailValue(detail, "JobDepotsId", "jobDepotsId");
+    const depotValue = getDetailValue(detail, "DepotsId", "depotsId") || fallbackDepotValue;
+    const jobDepot = findDepotByValue(depots, jobDepotValue);
+    const depot = findDepotByValue(depots, depotValue);
     const draft = buildImportFormDraft({
       row,
       detail,
@@ -470,7 +522,13 @@ const insertMissingEquipments = async ({
       continue;
     }
 
-    const notes = detail.Notes?.trim() || null;
+    const depotsId = resolveDepotId(depot, depotValue);
+    if (!depotsId) {
+      skipRow(row, depotValue ? "Не найдено депо" : "В справке нет кода депо", draft);
+      continue;
+    }
+
+    const notes = unwrapQuotedId(detail.Notes) || null;
     const typeNames = [equipmentType.name, equipmentType.partTypeName];
     const isWheelPair = typeNames.some(isWheelPairTypeName);
     const isBolster = typeNames.some(isBolsterTypeName);
@@ -484,8 +542,8 @@ const insertMissingEquipments = async ({
         defectsId: isInstallation ? null : nullableText(detail.DefectsId) ?? "0",
         adminOwnerId: nullableText(detail.AdminOwnerId),
         partsId: part.id,
-        jobDepotsId: jobDepot?.id ?? null,
-        jobDate: detail.JobDate?.trim() || null,
+        jobDepotsId: resolveDepotId(jobDepot, jobDepotValue),
+        jobDate: unwrapQuotedId(detail.JobDate) || null,
         jobTypeId: nullableText(detail.JobTypeId),
         thicknessLeft: isWheelPair ? toNumberOrZero(detail.ThicknessLeft) : 0,
         thicknessRight: isWheelPair ? toNumberOrZero(detail.ThicknessRight) : 0,
@@ -493,7 +551,7 @@ const insertMissingEquipments = async ({
         notes,
         documentId,
         documentDate: documentDate || null,
-        depotsId: isInstallation ? null : unwrapQuotedId(detail.DepotsId) || null,
+        depotsId,
         repairTypesId,
       });
       inserted += 1;
@@ -510,6 +568,9 @@ const isMeaningfulId = (value?: string | null) => {
   if (!trimmed) return false;
   return trimmed.toLowerCase() !== EMPTY_GUID;
 };
+
+const firstMeaningfulId = (...values: Array<string | null | undefined>) =>
+  values.find((value) => isMeaningfulId(value))?.trim() || "";
 
 const getMajorityString = (values: Array<string | null | undefined>) => {
   const counts = new Map<string, number>();
@@ -614,6 +675,29 @@ const getPartLabel = (item: PartEquipmentDTO) => {
   const serial = item.part?.serialNumber || "—";
   const year = formatYear(item.part?.manufactureYear);
   return `${stamp}; ${serial}; ${year}`;
+};
+
+const findLastInstalledAtPosition = (lastEquipments: LastEquipmentDTO[], code: number) =>
+  lastEquipments.find((item) => Number(item.lastEquipment?.equipmentType?.code) === code)
+    ?.lastEquipment;
+
+const buildProcessNotes = ({
+  intendedPart,
+  previousPart,
+  existingNotes,
+}: {
+  intendedPart?: string;
+  previousPart?: string;
+  existingNotes?: string;
+}) => {
+  const lines: string[] = [];
+  if (intendedPart) lines.push(`Хотели поставить: ${intendedPart}`);
+  if (previousPart) lines.push(`Стояла: ${previousPart}`);
+  const extra = existingNotes?.trim() ?? "";
+  if (extra && extra !== intendedPart && extra.toLowerCase() !== "null") {
+    lines.push(extra);
+  }
+  return lines.join("\n");
 };
 
 const getEquipmentOptionLabels = (
@@ -807,6 +891,7 @@ function EquipmentSectionTable({
   onEdit,
   onDelete,
   onProcess,
+  processNotesLoadingKey,
   rowErrors,
 }: {
   items: PartEquipmentDTO[];
@@ -818,6 +903,7 @@ function EquipmentSectionTable({
   onEdit?: (item: PartEquipmentDTO) => void;
   onDelete?: (item: PartEquipmentDTO) => void;
   onProcess?: (row: EquipmentSectionRow) => void;
+  processNotesLoadingKey?: string | null;
   rowErrors?: Record<string, ImportRowFailure>;
 }) {
   const rows = buildSectionRows(items, requiredCodes);
@@ -934,8 +1020,20 @@ function EquipmentSectionTable({
                     </Tooltip>
                   ) : null}
                   {failure ? (
-                    <Button variant="outline" size="sm" onClick={() => onProcess?.(row)}>
-                      Обработать
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={processNotesLoadingKey === row.key}
+                      onClick={() => onProcess?.(row)}
+                    >
+                      {processNotesLoadingKey === row.key ? (
+                        <>
+                          <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                          Загрузка...
+                        </>
+                      ) : (
+                        "Обработать"
+                      )}
                     </Button>
                   ) : row.isMissing ? (
                     <Button
@@ -1066,6 +1164,7 @@ export default function DocumentViewPage() {
     useState<PartEquipmentManualLockedField[]>(ADD_LOCKED_FIELDS);
   const [formOptionLabels, setFormOptionLabels] = useState<ImportFormOptionLabels>();
   const [processingRowKey, setProcessingRowKey] = useState<string | null>(null);
+  const [processNotesLoadingKey, setProcessNotesLoadingKey] = useState<string | null>(null);
   const [removalFillSection, setRemovalFillSection] = useState<
     "wheels" | "trucks" | "couplers" | null
   >(null);
@@ -1209,14 +1308,43 @@ export default function DocumentViewPage() {
     setFormOpen(true);
   };
 
-  const handleProcessRow = (row: EquipmentSectionRow) => {
+  const handleProcessRow = async (row: EquipmentSectionRow) => {
     const failure = pdfRowErrors[row.key];
     if (!failure) return;
+
     setEditingItem(null);
     setProcessingRowKey(row.key);
+    setProcessNotesLoadingKey(row.key);
     setFormLockedFields(PROCESS_LOCKED_FIELDS);
     setFormOptionLabels(failure.optionLabels);
-    setFormPresets(failure.presets);
+
+    let previousPart = "";
+    try {
+      let cisternId = failure.presets.railwayCisternsId || majorityCisternId;
+      if (!cisternId && trainNumber) {
+        const cisterns = await cisternsApi.getAllIdAndNumbers();
+        cisternId = cisterns.find((cistern) => cistern.number === trainNumber)?.id ?? "";
+      }
+      if (cisternId) {
+        const lastEquipments = await partEquipmentApi.getLastByCistern(cisternId);
+        const lastInstalled = findLastInstalledAtPosition(lastEquipments, row.code);
+        if (lastInstalled?.part) previousPart = getPartLabel(lastInstalled);
+      }
+    } catch {
+      previousPart = "";
+    } finally {
+      setProcessNotesLoadingKey(null);
+    }
+
+    setFormPresets({
+      ...failure.presets,
+      notes:
+        buildProcessNotes({
+          intendedPart: failure.partLabel,
+          previousPart,
+          existingNotes: failure.presets.notes,
+        }) || failure.presets.notes,
+    });
     setFormOpen(true);
   };
 
@@ -1225,6 +1353,7 @@ export default function DocumentViewPage() {
     if (!open) {
       setEditingItem(null);
       setProcessingRowKey(null);
+      setProcessNotesLoadingKey(null);
     }
   };
 
@@ -1266,14 +1395,12 @@ export default function DocumentViewPage() {
       const candidates = lastEquipments.filter((equipment) => {
         const last = equipment.lastEquipment;
         const code = Number(last?.equipmentType?.code);
-        const partId = last?.partsId || last?.part?.partId;
-        const sourceDocumentId = last?.documentId || last?.document?.id;
+        const partId = firstMeaningfulId(last?.partsId, last?.part?.partId);
         return (
           Number.isFinite(code) &&
           codeSet.has(code) &&
           Number(last?.operation) === 2 &&
           !removedCodes.has(code) &&
-          sourceDocumentId !== documentId &&
           isMeaningfulId(partId)
         );
       });
@@ -1295,9 +1422,12 @@ export default function DocumentViewPage() {
       for (const equipment of candidates) {
         const last = equipment.lastEquipment;
         const code = last.equipmentType?.code;
-        const partId = last.partsId || last.part?.partId;
-        const equipmentTypeId =
-          last.equipmentTypeId || last.equipmentType?.id || equipment.equipmentTypeId;
+        const partId = firstMeaningfulId(last.partsId, last.part?.partId);
+        const equipmentTypeId = firstMeaningfulId(
+          last.equipmentTypeId,
+          last.equipmentType?.id,
+          equipment.equipmentTypeId
+        );
         if (!isMeaningfulId(partId) || !isMeaningfulId(equipmentTypeId) || code == null) {
           failed += 1;
           continue;
@@ -1311,7 +1441,7 @@ export default function DocumentViewPage() {
             defectsId: "0",
             adminOwnerId: last.adminOwnerId ?? null,
             partsId: partId,
-            jobDepotsId: last.jobDepotsId || last.jobDepot?.id || null,
+            jobDepotsId: firstMeaningfulId(last.jobDepotsId, last.jobDepot?.id) || null,
             jobDate: last.jobDate || null,
             jobTypeId: last.jobTypeId ?? null,
             thicknessLeft: last.thicknessLeft ?? 0,
@@ -1321,7 +1451,7 @@ export default function DocumentViewPage() {
               last.notes && last.notes.trim().toLowerCase() !== "null" ? last.notes.trim() : null,
             documentId: document?.id ?? documentId,
             documentDate: documentDate || null,
-            depotsId: last.depotsId || last.depot?.id || depotId || null,
+            depotsId: firstMeaningfulId(last.depotsId, last.depot?.id, depotId) || null,
             repairTypesId: majorityRepairTypeId || getItemRepairTypesId(last) || null,
           });
           created += 1;
@@ -1655,6 +1785,7 @@ export default function DocumentViewPage() {
                 onEdit={handleEditRow}
                 onDelete={handleDeleteRequest}
                 onProcess={handleProcessRow}
+                processNotesLoadingKey={processNotesLoadingKey}
               />
             </CardContent>
           </Card>
@@ -1708,6 +1839,7 @@ export default function DocumentViewPage() {
                 onEdit={handleEditRow}
                 onDelete={handleDeleteRequest}
                 onProcess={handleProcessRow}
+                processNotesLoadingKey={processNotesLoadingKey}
               />
             </CardContent>
           </Card>
@@ -1760,6 +1892,7 @@ export default function DocumentViewPage() {
                 onEdit={handleEditRow}
                 onDelete={handleDeleteRequest}
                 onProcess={handleProcessRow}
+                processNotesLoadingKey={processNotesLoadingKey}
               />
             </CardContent>
           </Card>
