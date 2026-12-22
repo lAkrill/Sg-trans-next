@@ -116,6 +116,14 @@ function stationGroupKey(row: AllCisternLastLocation): string | null {
   return null;
 }
 
+/** Станция в справочнике без координат: и широта, и долгота равны 0. */
+function isZeroStationCoords(row: AllCisternLastLocation): boolean {
+  if (row.lat == null || row.lon == null) return false;
+  const lat = Number(row.lat);
+  const lon = Number(row.lon);
+  return lat === 0 && lon === 0;
+}
+
 function toIsoFromLocal(localValue: string): string {
   return new Date(localValue).toISOString();
 }
@@ -371,6 +379,11 @@ export default function LocationsPage() {
     });
   }, [location, searchQuery]);
 
+  const unlocatedWagons = useMemo(
+    () => locationFiltered.filter(isZeroStationCoords),
+    [locationFiltered]
+  );
+
   const totalCount = locationFiltered.length;
   const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
 
@@ -618,9 +631,11 @@ export default function LocationsPage() {
     if (!layer || !map) return;
 
     layer.clearLayers();
+    map.invalidateSize();
 
     const groups = new Map<string, AllCisternLastLocation[]>();
     for (const row of locationFiltered) {
+      if (isZeroStationCoords(row)) continue;
       const key = stationGroupKey(row);
       if (key == null) continue;
       if (!groups.has(key)) groups.set(key, []);
@@ -713,12 +728,61 @@ export default function LocationsPage() {
           </div>
         </CardHeader>
         <CardContent className="h-full">
-          <div className="flex gap-2 h-[480px] rounded-lg ">
-            <Card className="w-full shrink-0 h-full overflow-hidden py-0">
+          <div className="flex gap-2 h-[480px] max-lg:h-auto max-lg:flex-col rounded-lg">
+            <Card className="min-w-0 flex-1 h-[480px] overflow-hidden py-0 gap-0">
               <CardContent className="p-0 h-full">
                 <div id="map" className="w-full h-full min-h-[480px]" />
               </CardContent>
             </Card>
+            {unlocatedWagons.length > 0 && (
+              <Card className="flex w-full lg:w-[380px] shrink-0 h-[320px] lg:h-[480px] flex-col overflow-hidden py-0 gap-0">
+                <div className="shrink-0 border-b px-3 py-2">
+                  <p className="text-sm font-semibold leading-none">Без координат</p>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Вагонов: {unlocatedWagons.length}. Станция с координатами 0, 0
+                  </p>
+                </div>
+                <div className="min-h-0 flex-1 overflow-auto">
+                  <table className="w-full text-xs">
+                    <TableHeader>
+                      <TableRow className="hover:bg-transparent">
+                        <TableHead className="sticky top-0 z-10 h-8 bg-card text-xs">
+                          № вагона
+                        </TableHead>
+                        <TableHead className="sticky top-0 z-10 h-8 bg-card text-xs">
+                          Станция (код)
+                        </TableHead>
+                        <TableHead className="sticky top-0 z-10 h-8 bg-card text-xs text-right">
+                          Простой, дн.
+                        </TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {unlocatedWagons.map((row) => (
+                        <TableRow
+                          key={row.id}
+                          className={
+                            row.downtime != null && row.downtime > 4
+                              ? "bg-rose-200/80 hover:bg-rose-200/80 dark:bg-rose-900/60 dark:hover:bg-rose-900/60"
+                              : undefined
+                          }
+                        >
+                          <TableCell className="whitespace-nowrap py-1.5">
+                            {renderLocationCell(row, "numCistern", cisternIdByNumber)}
+                          </TableCell>
+                          <TableCell className="whitespace-normal break-words py-1.5">
+                            {formatNameWithCode(row.nameStationOpr, row.codeStationOpr)}
+                          </TableCell>
+                          <TableCell className="whitespace-nowrap py-1.5 text-right tabular-nums">
+                            {row.downtime != null ? row.downtime : "—"}
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </table>
+                </div>
+              </Card>
+            )}
           </div>
         </CardContent>
       </Card>
